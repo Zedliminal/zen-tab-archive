@@ -44,7 +44,7 @@ Unpinned tabs you haven't touched in 12 hours move to Zen Library with their his
 2. Open Settings > Sine Mods and turn on "Enable installing JS from unofficial sources" (required by Sine for JS mods outside its official marketplace).
 3. Paste this into the install textbox:
    ```text
-   adam-adrian/zen-tab-archive
+   Zedliminal/zen-tab-archive
    ```
 4. Restart Zen, then open Settings > Sine Mods > Zen Tab Archive to adjust options.
 
@@ -108,7 +108,7 @@ Exclusion rules:
 - This URL matches an exact URL, or a prefix ending in `*` (like `https://docs.google.com/spreadsheets/*`). Without `#`, it ignores `#section`.
 - Domain matches exact and subdomains, so `figma.com` covers `app.figma.com`. Full `https://...` addresses are cleaned up automatically.
 
-Zen Library > Archived includes search, Space and Source (auto-archived vs manual) filters, date groups, copy URL, Restore to Space, Restore Split View, URL/domain exclusions, and bulk Restore or Clear (Clear removes right away with a 5-second Undo popup). Middle-click or Ctrl/Cmd-click restores in the background.
+Zen Library > Archived can sort by date (default) or by site (Filter > Sort by), and includes search, Space and Source (auto-archived vs manual) filters, date groups, copy URL, Restore to Space, Restore Split View, URL/domain exclusions, and bulk Restore or Clear (Clear removes right away with a 5-second Undo popup). Middle-click or Ctrl/Cmd-click restores in the background.
 
 Shortcuts can be edited in `about:keyboard` (undo and open-archive commands are unbound by default).
 

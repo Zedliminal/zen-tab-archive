@@ -20,6 +20,7 @@ import {
   formatDurationShort,
   getLastArchivedBatch,
   getSplitGroupPeers,
+  groupEntriesBySite,
   groupPendingBySpace,
   groupPendingDescriptors,
   groupRestoredSplitTabs,
@@ -2089,4 +2090,25 @@ test("snooze deadlines, pending bucket grouping, and ask-before-archive store or
   } finally {
     await h.cleanup();
   }
+});
+
+test("groupEntriesBySite orders sites A-Z, keeps entry order, and puts non-web URLs last", () => {
+  const entry = (id, url) => ({ id, url });
+  const groups = groupEntriesBySite([
+    entry(1, "about:config"),
+    entry(2, "https://www.zed.dev/a"),
+    entry(3, "https://github.com/x"),
+    entry(4, "http://zed.dev/b"),
+    entry(5, "file:///tmp/a.txt"),
+    entry(6, "https://docs.github.com/y"),
+  ]);
+  assert.deepEqual(
+    groups.map(group => [group.site, group.entries.map(e => e.id)]),
+    [
+      ["docs.github.com", [6]],
+      ["github.com", [3]],
+      ["zed.dev", [2, 4]],
+      ["", [1, 5]],
+    ]
+  );
 });

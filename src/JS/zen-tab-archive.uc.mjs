@@ -23,6 +23,7 @@ const { TabArchive } = ChromeUtils.importESModule(`${BASE_RES}TabArchive.sys.mjs
 const {
   ARCHIVE_RESTRICT_TOKEN,
   ARCHIVE_RESULT_SOURCE,
+  LIBRARY_SORT_MODES,
   MIN_ARCHIVE_AFTER_MS,
   MS,
   PENDING_SORT_MODES,
@@ -33,6 +34,7 @@ const {
   formatDurationShort,
   getLastArchivedBatch,
   getSplitGroupPeers,
+  groupEntriesBySite,
   groupPendingBySpace,
   groupPendingDescriptors,
   groupRestoredSplitTabs,
@@ -2489,6 +2491,37 @@ async function loadZenLibrarySectionClass() {
     #menuEntry = null;
     #menuRow = null;
 
+    constructor() {
+      super();
+      this.#syncSortChip();
+    }
+
+    #sortMode() {
+      const mode = Services.prefs.getStringPref(PREF + "library-sort", "date");
+      return LIBRARY_SORT_MODES.includes(mode) ? mode : "date";
+    }
+
+    // Keeps exactly one "Sort by" chip lit, matching the saved mode.
+    #syncSortChip() {
+      for (const mode of LIBRARY_SORT_MODES) {
+        this.activeFilters.delete(`sort:${mode}`);
+      }
+      this.activeFilters.add(`sort:${this.#sortMode()}`);
+    }
+
+    onFiltersChanged() {
+      // Clicking the lit chip turns it off, which leaves the saved mode as is.
+      const current = this.#sortMode();
+      const picked = LIBRARY_SORT_MODES.find(
+        mode => mode !== current && this.isFilterActive("sort", mode)
+      );
+      if (picked) {
+        Services.prefs.setStringPref(PREF + "library-sort", picked);
+      }
+      this.#syncSortChip();
+      this.requestUpdate();
+    }
+
     connectedCallback() {
       super.connectedCallback();
       Services.obs.addObserver(this.#observer, TabArchive.changedTopic);
@@ -2519,6 +2552,7 @@ async function loadZenLibrarySectionClass() {
 
     onShown() {
       super.onShown?.();
+      this.#syncSortChip();
       this.applyPendingSpaceFilter();
       this.#startTicker();
     }
@@ -2570,6 +2604,15 @@ async function loadZenLibrarySectionClass() {
           { id: "manual", l10nId: "zen-tab-archive-library-filter-manual" },
         ],
       });
+      groups.push({
+        id: "sort",
+        titleL10nId: "zen-tab-archive-library-sort",
+        exclusive: true,
+        options: LIBRARY_SORT_MODES.map(mode => ({
+          id: mode,
+          l10nId: `zen-tab-archive-library-sort-${mode}`,
+        })),
+      });
       return groups;
     }
 
@@ -2615,7 +2658,11 @@ async function loadZenLibrarySectionClass() {
 
     hasActiveFilters() {
       this.#pruneStaleSpaceFilters();
-      return Boolean(this.searchQuery?.trim()) || this.activeFilters.size > 0;
+      // The sort choice lives in activeFilters too, but it hides nothing.
+      return (
+        Boolean(this.searchQuery?.trim()) ||
+        [...this.activeFilters].some(key => !key.startsWith("sort:"))
+      );
     }
 
     getVisibleEntries() {
@@ -2934,7 +2981,7 @@ async function loadZenLibrarySectionClass() {
       `;
     }
 
-    #renderEntry(entry, space, splitCount = 0) {
+    #renderEntry(entry, space, splitCount = 0, bySite = false) {
       const spaceIcon = space?.icon && !space.icon.includes("/") ? `${space.icon} ` : "";
       const sep = html`<span class="zen-tab-archive-sep">·</span>`;
       return html`
@@ -2989,7 +3036,9 @@ async function loadZenLibrarySectionClass() {
           <div class="zen-library-row-text">
             <span class="zen-library-row-title">${entry.title || entry.url}</span>
             <span class="zen-library-row-subtitle">
-              <span class="zen-tab-archive-when">${fmt.time.format(entry.archivedAt)}</span>${sep}
+              <span class="zen-tab-archive-when"
+                >${bySite ? archivedDayTitle(entry.archivedAt) : fmt.time.format(entry.archivedAt)}</span
+              >${sep}
               <span class="zen-tab-archive-host">${hostOf(entry.url)}</span>
               <span class="zen-tab-archive-age">${relativeAgeText(entry.archivedAt)}</span>
               ${
@@ -3038,23 +3087,35 @@ async function loadZenLibrarySectionClass() {
           splitCounts.set(entry.splitGroupId, (splitCounts.get(entry.splitGroupId) || 0) + 1);
         }
       }
-      const groups = new Map();
-      for (const entry of entries) {
-        const key = groupKeyOf(entry.archivedAt);
-        if (!groups.has(key)) {
-          groups.set(key, {
-            title: archivedDayTitle(entry.archivedAt),
-            entries: [],
-          });
+      const bySite = this.#sortMode() === "site";
+      let groups;
+      if (bySite) {
+        groups = groupEntriesBySite(entries).map(group => ({
+          key: `site:${group.site}`,
+          title: group.site ? hostOf(group.entries[0].url) : "",
+          entries: group.entries,
+        }));
+      } else {
+        const byDay = new Map();
+        for (const entry of entries) {
+          const key = groupKeyOf(entry.archivedAt);
+          if (!byDay.has(key)) {
+            byDay.set(key, { key, title: archivedDayTitle(entry.archivedAt), entries: [] });
+          }
+          byDay.get(key).entries.push(entry);
         }
-        groups.get(key).entries.push(entry);
+        groups = [...byDay.values()];
       }
       return repeat(
-        [...groups],
-        ([key]) => key,
-        ([, group]) => html`
+        groups,
+        group => group.key,
+        group => html`
           <div class="zen-library-group">
-            <h3>${group.title}</h3>
+            ${
+              group.title
+                ? html`<h3>${group.title}</h3>`
+                : html`<h3 data-l10n-id="zen-tab-archive-library-sort-other"></h3>`
+            }
             ${repeat(
               group.entries,
               entry => entry.id,
@@ -3062,7 +3123,8 @@ async function loadZenLibrarySectionClass() {
                 this.#renderEntry(
                   entry,
                   byId.size > 1 && byId.get(entry.workspaceId),
-                  entry.splitGroupId ? splitCounts.get(entry.splitGroupId) || 0 : 0
+                  entry.splitGroupId ? splitCounts.get(entry.splitGroupId) || 0 : 0,
+                  bySite
                 )
             )}
           </div>

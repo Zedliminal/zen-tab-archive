@@ -31,6 +31,7 @@ export const WORKSPACE_DURATION_PRESETS = Object.freeze([
 
 export const SNOOZE_DURATION_PRESETS = Object.freeze(["1h", "3h", "6h", "24h"]);
 export const PENDING_SORT_MODES = Object.freeze(["newest", "oldest", "domain", "title"]);
+export const LIBRARY_SORT_MODES = Object.freeze(["date", "site"]);
 
 const DURATION_RE = /^(\d+(?:\.\d+)?)\s*([mhdw])$/i;
 const BLANK_URLS = new Set(["", "about:blank", "about:newtab", "about:home"]);
@@ -1050,6 +1051,34 @@ export function sortPendingItems(items, sortBy = "newest") {
     }
     return (a.latestLastAccessed || 0) - (b.latestLastAccessed || 0);
   });
+}
+
+/**
+ * Groups Library entries by hostname (ignoring a leading "www."), sites A-Z.
+ * Entries with no web hostname (about:, file:, ...) share a last group whose
+ * `site` is "". Entry order is preserved within each group.
+ *
+ * @param {object[]} entries Sorted newest-first archived entries
+ * @returns {Array<{ site: string, entries: object[] }>}
+ */
+export function groupEntriesBySite(entries) {
+  const bySite = new Map();
+  for (const entry of entries) {
+    let site = "";
+    try {
+      const url = new URL(entry.url);
+      if (url.protocol === "http:" || url.protocol === "https:") {
+        site = url.hostname.toLowerCase().replace(/^www\./, "");
+      }
+    } catch {}
+    if (!bySite.has(site)) {
+      bySite.set(site, []);
+    }
+    bySite.get(site).push(entry);
+  }
+  return [...bySite]
+    .sort(([a], [b]) => !a - !b || a.localeCompare(b))
+    .map(([site, items]) => ({ site, entries: items }));
 }
 
 /**
